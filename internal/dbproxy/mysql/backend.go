@@ -53,7 +53,7 @@ func useSSLFromParams(params string) bool {
 // handshake's OK packet, ready for raw relaying. The real password never
 // crosses a non-TLS socket in plaintext: native and caching_sha2 fast-auth
 // are nonce-bound tokens; caching_sha2 full auth is RSA-OAEP encrypted.
-func DialBackend(ctx context.Context, cfg config.DatabaseConfig) (net.Conn, error) {
+func DialBackend(ctx context.Context, cfg config.DatabaseConfig, realPassword string) (net.Conn, error) {
 	useSSL := useSSLFromParams(cfg.Params)
 
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
@@ -135,7 +135,7 @@ func DialBackend(ctx context.Context, cfg config.DatabaseConfig) (net.Conn, erro
 	resp = append(resp, cfg.User...)
 	resp = append(resp, 0)
 	// auth response is length-encoded (CLIENT_PLUGIN_AUTH_LENENC)
-	token := tokenFor(plugin, cfg.Password, scramble)
+	token := tokenFor(plugin, realPassword, scramble)
 	switch {
 	case len(token) < 251:
 		resp = append(resp, byte(len(token)))
@@ -181,7 +181,7 @@ func DialBackend(ctx context.Context, cfg config.DatabaseConfig) (net.Conn, erro
 			if n := len(newScramble); n > 0 && newScramble[n-1] == 0 {
 				newScramble = newScramble[:n-1]
 			}
-			if err := w.write(tokenFor(newPlugin, cfg.Password, newScramble)); err != nil {
+			if err := w.write(tokenFor(newPlugin, realPassword, newScramble)); err != nil {
 				return backendErr("auth switch response: %v", err)
 			}
 		case 0x01: // AuthMoreData — caching_sha2 flow
@@ -201,13 +201,13 @@ func DialBackend(ctx context.Context, cfg config.DatabaseConfig) (net.Conn, erro
 					// path below. The server sends nothing until it has the
 					// password, so a public-key request here would deadlock
 					// both sides.
-					toSend = append([]byte(cfg.Password), 0)
+					toSend = append([]byte(realPassword), 0)
 				} else {
 					// Insecure channel: request the server's RSA public
 					// key (packet payload 0x02), then read the key packet.
 					// The password is XOR-masked with the scramble and
 					// RSA-OAEP encrypted, per the caching_sha2 spec.
-					masked := xorPassword(append([]byte(cfg.Password), 0), scramble)
+					masked := xorPassword(append([]byte(realPassword), 0), scramble)
 					if err := w.write([]byte{0x02}); err != nil {
 						return backendErr("requesting rsa key: %v", err)
 					}

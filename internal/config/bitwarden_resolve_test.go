@@ -6,10 +6,11 @@ import (
 	"testing"
 )
 
-// These tests confirm resolveURIs (via ResolveEnv/ResolveDatabasePasswords)
-// resolves bw:// in [env]/[databases.*] the same way it already resolves
-// op://, via the credentialURISchemes allowlist in config.go -- it
-// originally checked only the literal "op://" prefix.
+// These tests confirm resolveURIs (via ResolveEnv) resolves bw:// in [env]
+// the same way it already resolves op://, via the credentialURISchemes
+// allowlist in config.go -- it originally checked only the literal "op://"
+// prefix. Database passwords resolve lazily through the same allowlist via
+// resolver.ResolveDatabaseCredential (internal/resolver).
 
 func TestResolveEnvResolvesBwUris(t *testing.T) {
 	cfg := &Config{
@@ -31,25 +32,6 @@ func TestResolveEnvResolvesBwUris(t *testing.T) {
 	}
 	if got := cfg.Env["PORT"]; got != "5432" {
 		t.Errorf("PORT = %q, want %q", got, "5432")
-	}
-}
-
-func TestResolveDatabasePasswordsResolvesBwUris(t *testing.T) {
-	cfg := &Config{
-		Databases: map[string]DatabaseConfig{
-			"primary": {Engine: "postgres", Password: "bw://password/prod-db"},
-		},
-	}
-	stub := &stubResolver{
-		resolved: map[string]string{"bw://password/prod-db": "db-secret"},
-	}
-
-	if err := cfg.ResolveDatabasePasswords(context.Background(), stub); err != nil {
-		t.Fatalf("ResolveDatabasePasswords: %v", err)
-	}
-
-	if got := cfg.Databases["primary"].Password; got != "db-secret" {
-		t.Errorf("primary.Password = %q, want %q", got, "db-secret")
 	}
 }
 

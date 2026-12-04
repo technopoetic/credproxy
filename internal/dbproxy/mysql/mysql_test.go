@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/technopoetic/credproxy/internal/config"
+	"github.com/technopoetic/credproxy/internal/dbproxy"
 )
 
 // Independently computed vectors (python3 hashlib, plan Review Focus):
@@ -153,6 +154,12 @@ func testDBConfig() config.DatabaseConfig {
 		Engine: "mysql", Host: "127.0.0.1", Port: 3306,
 		User: "app_user", Password: "REALPW", Database: "appdb",
 	}
+}
+
+// staticPassword adapts a fixed password to the lazy PasswordFunc the relay
+// accepts; resolution-time behavior is exercised by the dbrelay manager tests.
+func staticPassword(pw string) dbproxy.PasswordFunc {
+	return func(context.Context) (string, error) { return pw, nil }
 }
 
 const serverCaps = capClientProtocol41 | capClientSecureConnection | capClientPluginAuth |
@@ -423,7 +430,7 @@ func TestBackendNative(t *testing.T) {
 		backendErr <- nil
 	}()
 
-	conn, dialErr := DialBackend(context.Background(), cfg)
+	conn, dialErr := DialBackend(context.Background(), cfg, "REALPW")
 	be := <-backendErr
 	if dialErr != nil {
 		t.Fatalf("DialBackend: %v; fake backend: %v", dialErr, be)
@@ -472,7 +479,7 @@ func TestBackendCachingSha2FastAuth(t *testing.T) {
 		backendErr <- nil
 	}()
 
-	conn, dialErr := DialBackend(context.Background(), cfg)
+	conn, dialErr := DialBackend(context.Background(), cfg, "REALPW")
 	be := <-backendErr
 	if dialErr != nil {
 		t.Fatalf("DialBackend: %v; fake backend: %v", dialErr, be)
@@ -550,7 +557,7 @@ func TestBackendCachingSha2FullAuthRSA(t *testing.T) {
 		backendErr <- nil
 	}()
 
-	conn, dialErr := DialBackend(context.Background(), cfg)
+	conn, dialErr := DialBackend(context.Background(), cfg, "REALPW")
 	be := <-backendErr
 	if dialErr != nil {
 		t.Fatalf("DialBackend: %v; fake backend: %v", dialErr, be)
@@ -583,7 +590,7 @@ func TestBackendServerSendsERR(t *testing.T) {
 		_ = writePacket(conn, &seq, []byte{0xff, 0x15, 0x04, '#', '2', '8', '0', '0', '0'})
 	}()
 
-	if _, err := DialBackend(context.Background(), cfg); err == nil {
+	if _, err := DialBackend(context.Background(), cfg, "REALPW"); err == nil {
 		t.Fatal("expected error on backend ERR packet")
 	}
 }
@@ -650,7 +657,7 @@ func TestBackendCachingSha2FullAuthOverTLS(t *testing.T) {
 		backendErr <- nil
 	}()
 
-	conn, err := DialBackend(context.Background(), cfg)
+	conn, err := DialBackend(context.Background(), cfg, "REALPW")
 	if err != nil {
 		t.Fatalf("DialBackend: %v", err)
 	}
@@ -701,7 +708,7 @@ func TestBackendEmptyPacketDoesNotPanic(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}()
 
-	if _, err := DialBackend(context.Background(), cfg); err == nil {
+	if _, err := DialBackend(context.Background(), cfg, "REALPW"); err == nil {
 		t.Fatal("expected error on empty backend packet")
 	}
 }
@@ -719,7 +726,7 @@ func TestChildFacingDialFailureIsSanitized(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	go ListenAndServe(ln, cfg, "REALPW", "sesspw", func(string, ...any) {})
+	go ListenAndServe(ln, cfg, staticPassword("REALPW"), "sesspw", func(string, ...any) {})
 
 	client := driveFrontendAuth(t, ln, "sesspw")
 	defer client.Close()
@@ -772,7 +779,7 @@ func TestChildFacingAuthRejectionIsSanitized(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	go ListenAndServe(ln, cfg, "REALPW", "sesspw", func(string, ...any) {})
+	go ListenAndServe(ln, cfg, staticPassword("REALPW"), "sesspw", func(string, ...any) {})
 
 	client := driveFrontendAuth(t, ln, "sesspw")
 	defer client.Close()
@@ -848,7 +855,7 @@ func TestDialBackendSilentServerTimesOut(t *testing.T) {
 	defer func() { dialTimeout, handshakeTimeout = oldDial, oldHS }()
 
 	start := time.Now()
-	conn, err := DialBackend(context.Background(), cfg)
+	conn, err := DialBackend(context.Background(), cfg, "REALPW")
 	if conn != nil {
 		conn.Close()
 	}
