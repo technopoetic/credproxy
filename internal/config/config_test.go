@@ -864,28 +864,9 @@ func TestValidateDatabasesNoDatabasesOK(t *testing.T) {
 	}
 }
 
-func TestResolveDatabasePasswordsResolvesAndFailsFast(t *testing.T) {
-	cfg := minimalValidDatabases()
-	db := cfg.Databases["mydb"]
-	db.Password = "op://x/y/z"
-	cfg.Databases["mydb"] = db
-	fake := &stubResolver{resolved: map[string]string{"op://x/y/z": "resolved-pw"}}
-	if err := cfg.ResolveDatabasePasswords(context.Background(), fake); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Databases["mydb"].Password != "resolved-pw" {
-		t.Fatalf("password not written back: %q", cfg.Databases["mydb"].Password)
-	}
-
-	broken := &stubResolver{err: map[string]error{"op://x/y/z": errors.New("vault locked")}}
-	cfg2 := minimalValidDatabases()
-	db2 := cfg2.Databases["mydb"]
-	db2.Password = "op://x/y/z"
-	cfg2.Databases["mydb"] = db2
-	if err := cfg2.ResolveDatabasePasswords(context.Background(), broken); err == nil {
-		t.Fatal("expected fail-fast on resolution error")
-	}
-}
+// Database credential URIs are resolved lazily at first backend connection
+// (see internal/resolver.ResolveDatabaseCredential and internal/dbrelay);
+// there is no startup resolution step to test here anymore.
 
 func TestMergeProfilesMergeDatabases(t *testing.T) {
 	global := &Config{Env: map[string]string{}, Hosts: map[string]HostConfig{}, Databases: map[string]DatabaseConfig{},

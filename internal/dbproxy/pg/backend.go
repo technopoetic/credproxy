@@ -34,7 +34,7 @@ var (
 // Errors on individual connections are logged and never kill the loop; the
 // only returned error is the Accept error that ends the session (listener
 // closed by the manager).
-func ListenAndServe(ln net.Listener, cfg config.DatabaseConfig, realPassword, sessionPassword string, logf func(format string, args ...any)) error {
+func ListenAndServe(ln net.Listener, cfg config.DatabaseConfig, realPassword dbproxy.PasswordFunc, sessionPassword string, logf func(format string, args ...any)) error {
 	for {
 		client, err := ln.Accept()
 		if err != nil {
@@ -51,7 +51,13 @@ func ListenAndServe(ln net.Listener, cfg config.DatabaseConfig, realPassword, se
 				return
 			}
 			client.SetDeadline(time.Time{})
-			backend, preamble, err := DialBackend(context.Background(), cfg, realPassword, params)
+			pw, err := realPassword(context.Background())
+			if err != nil {
+				logf("pg relay: credential resolution: %v", err)
+				_ = writeMessage(client, 'E', errorResponse("08006", dbproxy.ChildFacingBackendError(err)))
+				return
+			}
+			backend, preamble, err := DialBackend(context.Background(), cfg, pw, params)
 			if err != nil {
 				logf("pg relay: backend dial: %v", err)
 				_ = writeMessage(client, 'E', errorResponse("08006", dbproxy.ChildFacingBackendError(err)))
