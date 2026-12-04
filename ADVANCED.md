@@ -265,7 +265,7 @@ Final child env = parent env ∪ global `[env]` ∪ profile `[profiles.<name>.en
 
 ## Database Credential Isolation
 
-`[databases.*]` entries keep real database passwords out of the wrapped process. At session start credproxy opens a local relay per database — it authenticates the child with a random per-session password, opens the backend connection with the real credential (resolved from `op://` at startup, like host credentials), and relays bytes transparently. The child receives a localhost-only connection string via the env var you name in `env`:
+`[databases.*]` entries keep real database passwords out of the wrapped process. At session start credproxy opens a local relay per database — it authenticates the child with a random per-session password, opens the backend connection with the real credential, and relays bytes transparently. The child receives a localhost-only connection string via the env var you name in `env`:
 
 ```toml
 [databases.mydb]
@@ -282,6 +282,8 @@ env = "DATABASE_URL"
 The child sees `DATABASE_URL=postgres://app_user:<random>@127.0.0.1:<port>/mydb?sslmode=disable` and every driver/ORM works unchanged — prepared statements included, because the relay never interprets post-auth traffic. No sentinel convention to learn. Inherited `DATABASE_URL`, `PGPASSWORD`, and `MYSQL_PWD` are stripped from the child env, so a real connection string in your shell cannot silently bypass the relay. This is the safe alternative to putting a resolved `DATABASE_URL` in `[env]` (see the security caveat above).
 
 **Security property:** the real password exists only inside credproxy's memory — never in the child env, never on disk. The child's session password is random, valid only against the local relay, and dies with the session. Supported backend auth: Postgres SCRAM-SHA-256 / md5 / cleartext-over-TLS; MySQL caching_sha2 (fast-auth, and full-auth with RSA key exchange) and mysql_native_password.
+
+**Lazy credential resolution:** `op://`/`bw://` database passwords are resolved at the *first backend connection*, not at startup — credproxy only asks 1Password (or Bitwarden) for databases the child actually uses. The resolved value is cached per entry for the session (subject to `cache_ttl`), so one approval covers it; a failed resolution (e.g. nobody approved the prompt in time) is not cached and the next connection retries. Two consequences: an unauthenticated dial to a relay port never triggers a provider prompt (resolution happens only after the child authenticates with the session password), and a broken `op://` URI fails the child's first query with a sanitized `upstream connection failed` error (full detail in credproxy.log) rather than failing session startup.
 
 **Requirements: none beyond credproxy itself.** No pooler binaries, no containers.
 

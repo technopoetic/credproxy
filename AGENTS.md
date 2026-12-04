@@ -51,6 +51,14 @@ v2 core implementation complete and live-tested. Tagged v0.1.0:
   never on disk. `internal/dbrelay/` + `internal/dbproxy/{pg,mysql}/`.
   Handshakes are hand-rolled on documented framing (pg: pgproto-free, scram
   via xdg-go/scram; mysql: native + caching_sha2 incl. full-auth RSA).
+  Database credentials resolve LAZILY at first backend connection (2026-12-04,
+  issue syjzgw): no 1Password approval at wrap startup for unused databases;
+  one approval per entry, cached per session (URI-keyed cache, cache_ttl
+  applies), failures retried by the next connection. Resolution happens only
+  after the child authenticates with the session password, so unauthenticated
+  relay dials never trigger provider prompts. Tradeoff: a bad DB `op://` URI
+  now fails the child's first query (sanitized `upstream connection failed`)
+  instead of failing wrap startup.
 
 ## Remaining Work
 
