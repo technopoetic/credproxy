@@ -43,7 +43,8 @@ CREDPROXY_LIVE_MYSQL_DATABASE=appdb \
 go test -tags live -run TestLive ./internal/dbrelay/ -v
 ```
 
-Status: **all PASS (2026-10-02)** —
+Status: **all PASS (2026-10-02)** — and re-verified against the tagged
+`live` tests whenever the relay changes:
 
 - Postgres: lib/pq through the relay against Postgres 16 (SCRAM backend);
   simple and parameterized queries (the latter pins extended query protocol
@@ -53,6 +54,16 @@ Status: **all PASS (2026-10-02)** —
 - MySQL, mysql_native_password: legacy plugin end-to-end
 - Each test asserts the real password is absent from the injected URL and
   that the relay wrote nothing to the temp dir
+
+Since v0.5.0 the real credential is resolved lazily, at first backend
+connection (see ADVANCED.md). These tagged tests pass plain passwords via
+the manager's passthrough resolver, so they pin the relay and handshake
+behavior — not the lazy resolution path. That path is covered by the
+`dbrelay` manager unit tests (no resolution at Start, resolve-once-
+per-session, retry-after-failure over real TCP) and was live-verified
+manually through a real 1Password + database on 2026-12-05 (issue syjzgw):
+wrap starts with zero credential activity, resolution and backend auth
+succeed at first connection.
 
 ## Teardown
 

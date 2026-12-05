@@ -87,7 +87,7 @@ Auth that **doesn't** work: anything that signs the request or runs a challenge-
 
 ## Databases too
 
-HTTP isn't the only leak. credproxy also keeps database passwords out of the agent: for each database you configure, it starts a local relay that hands the child a localhost-only connection string with a random, session-scoped password. The relay opens the real connection upstream with the credential resolved from your configured credential store. The real password exists only in credproxy's memory — never in the child's env, never on disk — and dies with the session. Postgres and MySQL are supported; config is in [ADVANCED.md](ADVANCED.md#database-credential-isolation).
+HTTP isn't the only leak. credproxy also keeps database passwords out of the agent: for each database you configure, it starts a local relay that hands the child a localhost-only connection string with a random, session-scoped password. The relay opens the real connection upstream with the credential resolved from your configured credential store — lazily, on the first actual connection, so databases the wrapped process never touches never contact the credential store at all. The real password exists only in credproxy's memory — never in the child's env, never on disk — and dies with the session. Postgres and MySQL are supported; config is in [ADVANCED.md](ADVANCED.md#database-credential-isolation).
 
 ## What credproxy doesn't do
 
