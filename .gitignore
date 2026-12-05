@@ -22,6 +22,7 @@ ca-key.pem
 # CodeGraph index
 .codegraph/
 tags
+tags.lock
 
 # Worktrees
 .worktrees/
