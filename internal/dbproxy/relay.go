@@ -4,6 +4,7 @@
 package dbproxy
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -19,6 +20,13 @@ type AuthRejection struct {
 }
 
 func (e *AuthRejection) Error() string { return e.Detail }
+
+// PasswordFunc resolves the real backend password at connection time. The
+// auth-split relays call it only after the child has authenticated with the
+// session password, so credential resolution (and any provider approval
+// prompt it triggers) happens lazily on first backend use — never at
+// session startup, and never for unauthenticated dials.
+type PasswordFunc func(ctx context.Context) (string, error)
 
 // ChildFacingBackendError renders the message the isolated child may see
 // for a backend failure: a coarse category with no server internals. The

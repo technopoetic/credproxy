@@ -19,7 +19,7 @@ import (
 // ListenAndServe accepts connections on ln until the listener is closed,
 // running the auth-split relay per connection. Individual connection errors
 // are logged and never kill the loop.
-func ListenAndServe(ln net.Listener, cfg config.DatabaseConfig, realPassword, sessionPassword string, logf func(format string, args ...any)) error {
+func ListenAndServe(ln net.Listener, cfg config.DatabaseConfig, realPassword dbproxy.PasswordFunc, sessionPassword string, logf func(format string, args ...any)) error {
 	for {
 		client, err := ln.Accept()
 		if err != nil {
@@ -35,7 +35,13 @@ func ListenAndServe(ln net.Listener, cfg config.DatabaseConfig, realPassword, se
 				return
 			}
 			client.SetDeadline(time.Time{})
-			backend, err := DialBackend(context.Background(), cfg)
+			pw, err := realPassword(context.Background())
+			if err != nil {
+				logf("mysql relay: credential resolution: %v", err)
+				_ = writeErrorPacket(client, 1045, dbproxy.ChildFacingBackendError(err))
+				return
+			}
+			backend, err := DialBackend(context.Background(), cfg, pw)
 			if err != nil {
 				logf("mysql relay: backend dial: %v", err)
 				_ = writeErrorPacket(client, 1045, dbproxy.ChildFacingBackendError(err))

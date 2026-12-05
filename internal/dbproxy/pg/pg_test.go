@@ -18,6 +18,7 @@ import (
 	"github.com/xdg-go/scram"
 
 	"github.com/technopoetic/credproxy/internal/config"
+	"github.com/technopoetic/credproxy/internal/dbproxy"
 )
 
 // ---- framing helpers ----
@@ -106,6 +107,12 @@ func testDB(sslmode string) config.DatabaseConfig {
 		Engine: "postgres", Host: "127.0.0.1", Port: 5432,
 		User: "app_user", Password: "REALPW", Database: "appdb", Params: sslmode,
 	}
+}
+
+// staticPassword adapts a fixed password to the lazy PasswordFunc the relay
+// accepts; resolution-time behavior is exercised by the dbrelay manager tests.
+func staticPassword(pw string) dbproxy.PasswordFunc {
+	return func(context.Context) (string, error) { return pw, nil }
 }
 
 // ---- FrontendAuth (relay as server toward the child) ----
@@ -534,7 +541,7 @@ func TestChildFacingDialFailureIsSanitized(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	go ListenAndServe(ln, cfg, "REALPW", "sesspw", func(string, ...any) {})
+	go ListenAndServe(ln, cfg, staticPassword("REALPW"), "sesspw", func(string, ...any) {})
 
 	client := drivePgAuth(t, ln, "sesspw")
 	defer client.Close()
@@ -588,7 +595,7 @@ func TestChildFacingAuthRejectionIsSanitized(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	go ListenAndServe(ln, cfg, "REALPW", "sesspw", func(string, ...any) {})
+	go ListenAndServe(ln, cfg, staticPassword("REALPW"), "sesspw", func(string, ...any) {})
 
 	client := drivePgAuth(t, ln, "sesspw")
 	defer client.Close()

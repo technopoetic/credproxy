@@ -3,6 +3,9 @@
 // with a random per-session password, and relays to the real database with
 // the real credential. No external processes, no temp files — the real
 // password lives only in credproxy's memory for the life of the session.
+// Credentials resolve lazily at first backend connection (one approval
+// prompt per entry, cached per session), so wrap startup never touches the
+// credential provider for unused databases.
 package dbrelay
 
 import (
@@ -20,6 +23,7 @@ import (
 	"sync"
 
 	"github.com/technopoetic/credproxy/internal/config"
+	"github.com/technopoetic/credproxy/internal/dbproxy"
 	"github.com/technopoetic/credproxy/internal/dbproxy/mysql"
 	"github.com/technopoetic/credproxy/internal/dbproxy/pg"
 )
@@ -28,16 +32,59 @@ import (
 // entry for the duration of the session.
 type Manager struct {
 	cfg      *config.Config
+	resolve  CredentialResolver
 	logger   *slog.Logger
 	listens  map[string]net.Listener // entry name -> listener
 	ports    map[string]int          // entry name -> port
+	creds    map[string]*dbCred      // entry name -> lazily resolved credential
 	Env      map[string]string
 	Strip    []string
 	stopOnce sync.Once
 }
 
-func NewManager(cfg *config.Config, logger *slog.Logger) *Manager {
-	return &Manager{cfg: cfg, logger: logger, listens: make(map[string]net.Listener), ports: make(map[string]int)}
+// CredentialResolver resolves a database credential URI at first backend
+// use. Production wiring is resolver.Resolver.ResolveDatabaseCredential,
+// which passes non-URI passwords through and caches URI resolutions.
+type CredentialResolver func(ctx context.Context, uri string) (string, error)
+
+// dbCred is one entry's lazily resolved backend password. Resolution is
+// serialized per entry (one 1Password prompt, not a stampede of concurrent
+// child connections); only successes are cached, so a failed resolution
+// (e.g. an unapproved prompt timing out) is retried by the next connection.
+type dbCred struct {
+	mu       sync.Mutex
+	password string
+	resolved bool
+}
+
+func NewManager(cfg *config.Config, logger *slog.Logger, resolve CredentialResolver) *Manager {
+	return &Manager{
+		cfg:     cfg,
+		resolve: resolve,
+		logger:  logger,
+		listens: make(map[string]net.Listener),
+		ports:   make(map[string]int),
+		creds:   make(map[string]*dbCred),
+	}
+}
+
+// passwordFor returns the PasswordFunc for one entry: resolve on first use,
+// serve cached afterward.
+func (m *Manager) passwordFor(name, uri string) dbproxy.PasswordFunc {
+	cred := m.creds[name]
+	return func(ctx context.Context) (string, error) {
+		cred.mu.Lock()
+		defer cred.mu.Unlock()
+		if cred.resolved {
+			return cred.password, nil
+		}
+		pw, err := m.resolve(ctx, uri)
+		if err != nil {
+			return "", err
+		}
+		cred.password, cred.resolved = pw, true
+		return pw, nil
+	}
 }
 
 // Start opens one relay listener per configured database entry. It is a
@@ -61,6 +108,8 @@ func (m *Manager) Start(ctx context.Context) error {
 			m.Stop()
 			return fmt.Errorf("generating session password for database %q: %w", name, err)
 		}
+		m.creds[name] = &dbCred{}
+		realPassword := m.passwordFor(name, db.Password)
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			m.Stop()
@@ -72,17 +121,17 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 		switch db.Engine {
 		case "postgres":
-			go func(name string, db config.DatabaseConfig, password string) {
-				if err := pg.ListenAndServe(ln, db, db.Password, password, m.logf); err != nil && !isListenerClosed(err) {
+			go func(name string, db config.DatabaseConfig, realPassword dbproxy.PasswordFunc, password string) {
+				if err := pg.ListenAndServe(ln, db, realPassword, password, m.logf); err != nil && !isListenerClosed(err) {
 					m.logger.Warn("postgres relay stopped", "database", name, "err", err)
 				}
-			}(name, db, password)
+			}(name, db, realPassword, password)
 		case "mysql":
-			go func(name string, db config.DatabaseConfig, password string) {
-				if err := mysql.ListenAndServe(ln, db, db.Password, password, m.logf); err != nil && !isListenerClosed(err) {
+			go func(name string, db config.DatabaseConfig, realPassword dbproxy.PasswordFunc, password string) {
+				if err := mysql.ListenAndServe(ln, db, realPassword, password, m.logf); err != nil && !isListenerClosed(err) {
 					m.logger.Warn("mysql relay stopped", "database", name, "err", err)
 				}
-			}(name, db, password)
+			}(name, db, realPassword, password)
 		}
 		m.computeEnv(db.Engine, name, db, password)
 	}

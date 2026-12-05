@@ -13,8 +13,16 @@ import (
 	"github.com/technopoetic/credproxy/internal/config"
 )
 
+// testLogger returns a logger that discards output.
 func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+// passthroughResolve stands in for resolver.Resolver.ResolveDatabaseCredential
+// in manager tests: plain test passwords are returned unchanged, and any
+// provider URI in a test config would be "resolved" to itself.
+func passthroughResolve(_ context.Context, uri string) (string, error) {
+	return uri, nil
 }
 
 // urlPassword extracts the password component from a relay URL.
@@ -39,7 +47,7 @@ func TestManagerDistinctSessionPasswords(t *testing.T) {
 			"b": {Engine: "mysql", Host: "127.0.0.1", Port: 59996, User: "u2", Password: "REAL2", Database: "dbb", Env: "B_URL"},
 		},
 	}
-	m := NewManager(cfg, testLogger())
+	m := NewManager(cfg, testLogger(), passthroughResolve)
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -58,9 +66,8 @@ func TestManagerDistinctSessionPasswords(t *testing.T) {
 	}
 }
 
-
 func TestManagerNoDatabasesIsNoop(t *testing.T) {
-	m := NewManager(&config.Config{}, testLogger())
+	m := NewManager(&config.Config{}, testLogger(), passthroughResolve)
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +91,7 @@ func TestManagerListenersServeAndClose(t *testing.T) {
 			"mdb":  {Engine: "mysql", Host: "127.0.0.1", Port: 59998, User: "mu", Password: "REAL", Database: "mydb_real", Env: "MYSQL_URL"},
 		},
 	}
-	m := NewManager(cfg, testLogger())
+	m := NewManager(cfg, testLogger(), passthroughResolve)
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +158,7 @@ func TestManagerStopIdempotent(t *testing.T) {
 			"mydb": {Engine: "postgres", Host: "127.0.0.1", Port: 5432, User: "u", Password: "p", Database: "d", Env: "DATABASE_URL"},
 		},
 	}
-	m := NewManager(cfg, testLogger())
+	m := NewManager(cfg, testLogger(), passthroughResolve)
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}

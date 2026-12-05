@@ -59,7 +59,8 @@ func (r *Resolver) SetCacheTTL(d time.Duration) {
 	r.mu.Unlock()
 }
 
-// Prefetch resolves every configured host credential, default and named, and
+// Prefetch resolves every configured credential — host (default and named)
+// and [databases.*] — and
 // caches it, so provider prompts (e.g. 1Password biometrics) happen once at
 // startup instead of mid-run. Lookups are sequential so only one prompt is
 // pending at a time. The first failure aborts.
@@ -80,6 +81,21 @@ func (r *Resolver) Prefetch(ctx context.Context) error {
 // resolving env var values at startup.
 func (r *Resolver) Resolve(ctx context.Context, uri string) (string, error) {
 	return r.reg.Resolve(ctx, uri)
+}
+
+// ResolveDatabaseCredential resolves a [databases.*] password lazily, at
+// first backend connection. Values that are not provider URIs (ordinary
+// fixed passwords) pass through untouched. Provider URIs go through the
+// URI-keyed cache, so one approval covers the session per cache_ttl. A 30s
+// deadline bounds provider latency; a failed resolution is not cached, so
+// the next connection retries.
+func (r *Resolver) ResolveDatabaseCredential(ctx context.Context, uri string) (string, error) {
+	if !config.IsCredentialURI(uri) {
+		return uri, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, prefetchTimeout)
+	defer cancel()
+	return r.resolveURI(ctx, uri)
 }
 
 func (r *Resolver) IsHostAllowed(host string) bool {

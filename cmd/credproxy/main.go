@@ -27,7 +27,7 @@ func main() {
 	profile := flag.String("profile", "", "config profile to activate")
 	sentinel := flag.String("sentinel", "CREDPROXY_TOKEN", "sentinel string to substitute")
 	openProxy := flag.Bool("open-proxy", false, "allow all hosts (not recommended)")
-	prefetch := flag.Bool("prefetch", false, "resolve all configured host credentials at startup (best with cache_ttl = \"session\")")
+	prefetch := flag.Bool("prefetch", false, "resolve all configured credentials (hosts and databases) at startup (best with cache_ttl = \"session\")")
 	version := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 
@@ -101,11 +101,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := cfg.ResolveDatabasePasswords(context.Background(), res); err != nil {
-		fmt.Fprintf(os.Stderr, "failed to resolve database credentials: %v\n", err)
-		os.Exit(1)
-	}
-
+	// Database credentials are resolved lazily, at first backend connection
+	// (dbrelay.Manager holds res via NewManager), so a 1Password approval is
+	// only requested for databases the child actually uses.
 	if *prefetch {
 		if ttl > 0 && ttl < 1*time.Hour {
 			fmt.Fprintf(os.Stderr, "warning: cache_ttl is under 1h; prefetched credentials will expire and be re-read mid-run\n")
@@ -177,7 +175,7 @@ func runWrap(cfg *config.Config, caProvider *ca.Provider, res *resolver.Resolver
 
 	// Relays start before the child exists so the injected URLs are known.
 	// Start is a no-op when no [databases.*] are configured.
-	mgr := dbrelay.NewManager(cfg, logger)
+	mgr := dbrelay.NewManager(cfg, logger, res.ResolveDatabaseCredential)
 	if err := mgr.Start(context.Background()); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to start database relays: %v\n", err)
 		return 1

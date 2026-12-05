@@ -105,7 +105,8 @@ func (c *Config) CacheDuration() time.Duration {
 }
 
 // AllCredentialURIs returns every distinct credential URI configured on any
-// host, default and named, in stable order.
+// host (default and named) or in any [databases.*] entry, in stable order.
+// This is the prefetch surface: --prefetch resolves all of them at startup.
 func (c *Config) AllCredentialURIs() []string {
 	seen := make(map[string]bool)
 	var uris []string
@@ -131,6 +132,14 @@ func (c *Config) AllCredentialURIs() []string {
 		for _, n := range names {
 			add(hc.Credentials[n])
 		}
+	}
+	dbs := make([]string, 0, len(c.Databases))
+	for name := range c.Databases {
+		dbs = append(dbs, name)
+	}
+	sort.Strings(dbs)
+	for _, name := range dbs {
+		add(c.Databases[name].Password)
 	}
 	return uris
 }
@@ -345,20 +354,6 @@ func (c *Config) ResolveEnv(ctx context.Context, r EnvResolver) error {
 	return resolveURIs(ctx, r, c.Env, "env", func(k, v string) { c.Env[k] = v })
 }
 
-// ResolveDatabasePasswords resolves provider URIs in [databases.*] passwords at
-// startup, fail-fast, before any pooler is started with a broken credential.
-func (c *Config) ResolveDatabasePasswords(ctx context.Context, r EnvResolver) error {
-	uris := make(map[string]string, len(c.Databases))
-	for name, db := range c.Databases {
-		uris[name] = db.Password
-	}
-	return resolveURIs(ctx, r, uris, "database password", func(name, pw string) {
-		db := c.Databases[name]
-		db.Password = pw
-		c.Databases[name] = db
-	})
-}
-
 func (c *Config) ProfileNames() []string {
 	names := make([]string, 0, len(c.Profiles))
 	for n := range c.Profiles {
@@ -475,6 +470,13 @@ var validSentinelName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // turning it into a failed "unknown credential scheme" resolve attempt.
 // Add a new prefix here when a new provider is registered in main.go.
 var credentialURISchemes = []string{"op://", "bw://"}
+
+// IsCredentialURI reports whether v references a provider credential
+// (op://, bw://) rather than a literal value. Exported for lazy resolution
+// paths outside this package (database passwords resolved at dial time).
+func IsCredentialURI(v string) bool {
+	return looksLikeCredentialURI(v)
+}
 
 func looksLikeCredentialURI(v string) bool {
 	for _, scheme := range credentialURISchemes {

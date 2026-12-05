@@ -90,7 +90,7 @@ func runLiveTest(t *testing.T, cfg *config.Config, driver string, prepared bool)
 		t.Fatal(err)
 	}
 
-	m := NewManager(cfg, testLogger())
+	m := NewManager(cfg, testLogger(), passthroughResolve)
 	defer m.Stop()
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatalf("manager start: %v", err)

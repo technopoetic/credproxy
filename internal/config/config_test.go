@@ -864,28 +864,9 @@ func TestValidateDatabasesNoDatabasesOK(t *testing.T) {
 	}
 }
 
-func TestResolveDatabasePasswordsResolvesAndFailsFast(t *testing.T) {
-	cfg := minimalValidDatabases()
-	db := cfg.Databases["mydb"]
-	db.Password = "op://x/y/z"
-	cfg.Databases["mydb"] = db
-	fake := &stubResolver{resolved: map[string]string{"op://x/y/z": "resolved-pw"}}
-	if err := cfg.ResolveDatabasePasswords(context.Background(), fake); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Databases["mydb"].Password != "resolved-pw" {
-		t.Fatalf("password not written back: %q", cfg.Databases["mydb"].Password)
-	}
-
-	broken := &stubResolver{err: map[string]error{"op://x/y/z": errors.New("vault locked")}}
-	cfg2 := minimalValidDatabases()
-	db2 := cfg2.Databases["mydb"]
-	db2.Password = "op://x/y/z"
-	cfg2.Databases["mydb"] = db2
-	if err := cfg2.ResolveDatabasePasswords(context.Background(), broken); err == nil {
-		t.Fatal("expected fail-fast on resolution error")
-	}
-}
+// Database credential URIs are resolved lazily at first backend connection
+// (see internal/resolver.ResolveDatabaseCredential and internal/dbrelay);
+// there is no startup resolution step to test here anymore.
 
 func TestMergeProfilesMergeDatabases(t *testing.T) {
 	global := &Config{Env: map[string]string{}, Hosts: map[string]HostConfig{}, Databases: map[string]DatabaseConfig{},
@@ -1062,6 +1043,29 @@ func TestAllCredentialURIsDedupesDefaultAndNamed(t *testing.T) {
 	c.SetDefaults()
 	got := c.AllCredentialURIs()
 	want := []string{"op://x/1", "op://x/2"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("AllCredentialURIs = %v, want %v", got, want)
+	}
+}
+
+// TestAllCredentialURIsIncludesDatabases pins that database passwords are
+// part of the prefetch surface: `--prefetch` resolves every configured
+// credential at startup, fail-fast, giving an opt-in config sanity check
+// for [databases.*] op:///bw:// URIs. Dedup: a database sharing a host's
+// URI resolves once.
+func TestAllCredentialURIsIncludesDatabases(t *testing.T) {
+	c := &Config{
+		Hosts: map[string]HostConfig{
+			"a.example": {Credential: "op://x/1"},
+		},
+		Databases: map[string]DatabaseConfig{
+			"shared": {Engine: "postgres", Password: "op://x/1"},
+			"own":    {Engine: "mysql", Password: "op://x/3"},
+		},
+	}
+	c.SetDefaults()
+	got := c.AllCredentialURIs()
+	want := []string{"op://x/1", "op://x/3"}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("AllCredentialURIs = %v, want %v", got, want)
 	}
