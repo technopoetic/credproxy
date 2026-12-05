@@ -105,7 +105,8 @@ func (c *Config) CacheDuration() time.Duration {
 }
 
 // AllCredentialURIs returns every distinct credential URI configured on any
-// host, default and named, in stable order.
+// host (default and named) or in any [databases.*] entry, in stable order.
+// This is the prefetch surface: --prefetch resolves all of them at startup.
 func (c *Config) AllCredentialURIs() []string {
 	seen := make(map[string]bool)
 	var uris []string
@@ -131,6 +132,14 @@ func (c *Config) AllCredentialURIs() []string {
 		for _, n := range names {
 			add(hc.Credentials[n])
 		}
+	}
+	dbs := make([]string, 0, len(c.Databases))
+	for name := range c.Databases {
+		dbs = append(dbs, name)
+	}
+	sort.Strings(dbs)
+	for _, name := range dbs {
+		add(c.Databases[name].Password)
 	}
 	return uris
 }

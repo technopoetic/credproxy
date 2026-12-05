@@ -1048,6 +1048,29 @@ func TestAllCredentialURIsDedupesDefaultAndNamed(t *testing.T) {
 	}
 }
 
+// TestAllCredentialURIsIncludesDatabases pins that database passwords are
+// part of the prefetch surface: `--prefetch` resolves every configured
+// credential at startup, fail-fast, giving an opt-in config sanity check
+// for [databases.*] op:///bw:// URIs. Dedup: a database sharing a host's
+// URI resolves once.
+func TestAllCredentialURIsIncludesDatabases(t *testing.T) {
+	c := &Config{
+		Hosts: map[string]HostConfig{
+			"a.example": {Credential: "op://x/1"},
+		},
+		Databases: map[string]DatabaseConfig{
+			"shared": {Engine: "postgres", Password: "op://x/1"},
+			"own":    {Engine: "mysql", Password: "op://x/3"},
+		},
+	}
+	c.SetDefaults()
+	got := c.AllCredentialURIs()
+	want := []string{"op://x/1", "op://x/3"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("AllCredentialURIs = %v, want %v", got, want)
+	}
+}
+
 func TestValidateCredentials(t *testing.T) {
 	valid := &Config{
 		Hosts: map[string]HostConfig{

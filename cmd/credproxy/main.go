@@ -27,7 +27,7 @@ func main() {
 	profile := flag.String("profile", "", "config profile to activate")
 	sentinel := flag.String("sentinel", "CREDPROXY_TOKEN", "sentinel string to substitute")
 	openProxy := flag.Bool("open-proxy", false, "allow all hosts (not recommended)")
-	prefetch := flag.Bool("prefetch", false, "resolve all configured host credentials at startup (best with cache_ttl = \"session\")")
+	prefetch := flag.Bool("prefetch", false, "resolve all configured credentials (hosts and databases) at startup (best with cache_ttl = \"session\")")
 	version := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 

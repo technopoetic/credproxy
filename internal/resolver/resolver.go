@@ -59,7 +59,8 @@ func (r *Resolver) SetCacheTTL(d time.Duration) {
 	r.mu.Unlock()
 }
 
-// Prefetch resolves every configured host credential, default and named, and
+// Prefetch resolves every configured credential — host (default and named)
+// and [databases.*] — and
 // caches it, so provider prompts (e.g. 1Password biometrics) happen once at
 // startup instead of mid-run. Lookups are sequential so only one prompt is
 // pending at a time. The first failure aborts.
